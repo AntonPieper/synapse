@@ -555,6 +555,32 @@ impl Cursor {
         self.with_state(py, |state| state.rowcount().boxed())
     }
 
+    /// PEP-249's `description`: a 7-tuple per column of the result set, or
+    /// `None`.
+    ///
+    /// Only the column name, the first field, is set. That is all Synapse
+    /// reads. The rest are `None`.
+    ///
+    /// It is `None` if the cursor has no result set, or for a statement that
+    /// returns no columns, as in psycopg2. Unlike psycopg2, it is also `None`
+    /// for a query that returns no rows: the names come from the first row,
+    /// because [`Client::query_typed_raw`] doesn't return the columns.
+    #[getter]
+    fn description<'py>(&self, py: Python<'py>) -> PyResult<Option<Vec<Bound<'py, PyTuple>>>> {
+        let inner = self.connection.lock()?;
+        let names = match inner.state.description() {
+            Some(names) if inner.owner == Some(self.id) => names,
+            _ => return Ok(None),
+        };
+
+        let none = || py.None();
+        names
+            .iter()
+            .map(|name| (name, none(), none(), none(), none(), none(), none()).into_pyobject(py))
+            .collect::<PyResult<_>>()
+            .map(Some)
+    }
+
     /// Close the cursor, draining its result set and raising any error the
     /// statement hit. A cursor with no result set closes as a no-op.
     fn close(&self, py: Python<'_>) -> PyResult<()> {
